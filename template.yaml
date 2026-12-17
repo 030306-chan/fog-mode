@@ -1,0 +1,86 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Fog Mode - Winter train connection risk & alert engine
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 15
+    Environment:
+      Variables:
+        TRIPS_TABLE: !Ref TripsTable
+        ALERT_TOPIC_ARN: !Ref FogAlertTopic
+  Api:
+    Cors:
+      AllowMethods: "'GET,POST,OPTIONS'"
+      AllowHeaders: "'Content-Type'"
+      AllowOrigin: "'*'"
+
+Resources:
+  TripsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: fog-mode-trips
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: trip_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: trip_id
+          KeyType: HASH
+
+  FogAlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: fog-mode-alerts
+
+  RiskEngineFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/risk_engine/
+      Handler: app.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TripsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt FogAlertTopic.TopicName
+      Events:
+        ScheduleCheck:
+          Type: Schedule
+          Properties:
+            Schedule: rate(5 minutes)
+            Enabled: true
+
+  TripApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/trip_api/
+      Handler: app.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TripsTable
+      Events:
+        GetTrips:
+          Type: Api
+          Properties:
+            Path: /trips
+            Method: get
+        CreateTrip:
+          Type: Api
+          Properties:
+            Path: /trips
+            Method: post
+        SimulateDelay:
+          Type: Api
+          Properties:
+            Path: /simulate
+            Method: post
+
+Outputs:
+  ApiUrl:
+    Description: Base URL for Fog Mode API Gateway
+    Value: !Sub "https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod"
+  TripsTableName:
+    Value: !Ref TripsTable
+  AlertTopicArn:
+    Value: !Ref FogAlertTopic
