@@ -4,7 +4,7 @@ Description: Fog Mode - Winter train connection risk & alert engine
 
 Globals:
   Function:
-    Runtime: python3.12
+    Runtime: python3.13
     Timeout: 15
     Environment:
       Variables:

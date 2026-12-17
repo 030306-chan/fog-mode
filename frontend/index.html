@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fog Mode — Winter Train Connection Guard</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #131c31;
+      --border: #24324f;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --safe: #22c55e;
+      --risk: #f59e0b;
+      --crit: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 2rem 1rem; }
+    .container { max-width: 960px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 2rem; }
+    h1 { margin: 0; font-size: 1.8rem; color: #fff; }
+    .subtitle { color: var(--muted); margin: 0.25rem 0 0; font-size: 0.95rem; }
+    .pill { background: #1e293b; border: 1px solid var(--border); padding: 0.35rem 0.75rem; border-radius: 999px; font-size: 0.8rem; color: var(--accent); }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 1.25rem; margin-bottom: 1.25rem; }
+    h2 { margin: 0 0 1rem; font-size: 1.1rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.75rem; }
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 0.3rem; }
+    input, select {
+      width: 100%; padding: 0.55rem 0.7rem; border-radius: 8px;
+      border: 1px solid var(--border); background: #0f172a; color: var(--text); font-size: 0.9rem;
+    }
+    button {
+      background: var(--accent); color: #082f49; border: none; border-radius: 8px;
+      padding: 0.6rem 1.1rem; font-weight: 600; cursor: pointer; font-size: 0.9rem;
+    }
+    button:hover { opacity: 0.9; }
+    button.secondary { background: #1e293b; color: var(--text); border: 1px solid var(--border); }
+    .trips-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+    .trip-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; margin-bottom: 0.75rem; }
+    .badge { padding: 0.25rem 0.6rem; border-radius: 6px; font-size: 0.75rem; font-weight: 700; }
+    .SAFE { background: rgba(34,197,94,0.15); color: var(--safe); }
+    .AT_RISK { background: rgba(245,158,11,0.15); color: var(--risk); }
+    .CRITICAL { background: rgba(239,68,68,0.15); color: var(--crit); }
+    .metrics { font-size: 0.88rem; color: var(--muted); line-height: 1.6; margin-bottom: 1rem; }
+    .metrics strong { color: var(--text); }
+    .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    .empty { color: var(--muted); font-size: 0.95rem; text-align: center; padding: 2rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Fog Mode</h1>
+        <p class="subtitle">Winter train connection risk & alert engine powered by AWS Lambda, DynamoDB, EventBridge & SNS</p>
+      </div>
+      <span class="pill">Live API · ap-southeast-2</span>
+    </header>
+
+    <div class="card">
+      <h2>Add a Connecting Train Trip</h2>
+      <form id="tripForm">
+        <div class="grid">
+          <div>
+            <label for="tripName">Trip Name</label>
+            <input id="tripName" required placeholder="e.g. Delhi → Bhopal Home" />
+          </div>
+          <div>
+            <label for="route">Backup Route</label>
+            <select id="route">
+              <option value="NDLS-BPL">NDLS-BPL (Shatabdi / GT)</option>
+              <option value="HWH-VSKP">HWH-VSKP (Coromandel / SMVB)</option>
+            </select>
+          </div>
+          <div>
+            <label for="layover">Layover (mins)</label>
+            <input id="layover" type="number" value="45" min="5" required />
+          </div>
+          <div>
+            <label for="delay">Leg 1 Delay (mins)</label>
+            <input id="delay" type="number" value="10" min="0" required />
+          </div>
+          <div>
+            <label for="transfer">Platform Change (mins)</label>
+            <input id="transfer" type="number" value="15" min="0" required />
+          </div>
+          <div>
+            <label for="age">Last Update Age (mins)</label>
+            <input id="age" type="number" value="10" min="0" required />
+          </div>
+        </div>
+        <div style="margin-top: 1rem;">
+          <button type="submit">+ Track Trip</button>
+          <button type="button" class="secondary" onclick="loadTrips()" style="margin-left: 0.5rem;">Refresh</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="tripsContainer" class="trips-grid">
+      <div class="card empty">Loading trips from AWS DynamoDB...</div>
+    </div>
+  </div>
+
+  <script>
+    const API_URL = "https://jqfk6vwdy6.execute-api.ap-southeast-2.amazonaws.com/Prod";
+
+    async function loadTrips() {
+      const container = document.getElementById("tripsContainer");
+      try {
+        const res = await fetch(`${API_URL}/trips`);
+        const data = await res.json();
+        const trips = data.trips || [];
+
+        if (trips.length === 0) {
+          container.innerHTML = `<div class="card empty">No trips tracked yet. Add one above to test Fog Mode!</div>`;
+          return;
+        }
+
+        container.innerHTML = trips.map(t => `
+          <div class="card" style="margin-bottom:0;">
+            <div class="trip-header">
+              <div>
+                <strong>${t.trip_name}</strong>
+                <div style="font-size:0.75rem;color:#94a3b8;margin-top:2px;">ID: ${t.trip_id} · ${t.leg2_route}</div>
+              </div>
+              <span class="badge ${t.risk_status}">${t.risk_status}</span>
+            </div>
+            <div class="metrics">
+              Layover: <strong>${t.scheduled_layover_mins}m</strong> · Delay: <strong>${t.leg1_delay_mins}m</strong><br/>
+              Transfer time: <strong>${t.platform_change_mins}m</strong> · Update age: <strong>${t.last_update_age_mins}m</strong><br/>
+              Fog uncertainty buffer: <strong>+${t.fog_uncertainty}m</strong><br/>
+              Effective buffer: <strong>${t.effective_buffer}m</strong>
+            </div>
+            <div class="actions">
+              <button class="secondary" onclick="simulate('${t.trip_id}', ${Number(t.leg1_delay_mins) + 15}, ${Number(t.last_update_age_mins) + 20})">
+                Simulate Fog (+15m delay)
+              </button>
+              <button class="secondary" onclick="simulate('${t.trip_id}', 0, 5)">
+                Reset
+              </button>
+            </div>
+          </div>
+        `).join("");
+      } catch (err) {
+        container.innerHTML = `<div class="card empty">Error loading trips: ${err.message}</div>`;
+      }
+    }
+
+    document.getElementById("tripForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {
+        trip_name: document.getElementById("tripName").value.trim(),
+        leg2_route: document.getElementById("route").value,
+        scheduled_layover_mins: Number(document.getElementById("layover").value),
+        leg1_delay_mins: Number(document.getElementById("delay").value),
+        platform_change_mins: Number(document.getElementById("transfer").value),
+        last_update_age_mins: Number(document.getElementById("age").value),
+      };
+      await fetch(`${API_URL}/trips`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      document.getElementById("tripForm").reset();
+      loadTrips();
+    });
+
+    async function simulate(tripId, delayMins, ageMins) {
+      await fetch(`${API_URL}/simulate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          trip_id: tripId,
+          leg1_delay_mins: delayMins,
+          last_update_age_mins: ageMins,
+        }),
+      });
+      loadTrips();
+    }
+
+    loadTrips();
+  </script>
+</body>
+</html>
